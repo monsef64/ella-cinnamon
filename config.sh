@@ -36,6 +36,25 @@ for lnf in /usr/share/plasma/look-and-feel/*/contents/defaults; do
   grep -q '^Image=Ella$' "$lnf" || printf '\n[Wallpaper]\nImage=Ella\n' >>"$lnf"
 done
 
+sq="'"
+dq='"'
+for js in /usr/share/plasma/look-and-feel/*/contents/plasmoidsetupscripts/org.kde.plasma.kick*.js; do
+  [ -f "$js" ] || continue
+  if grep -Eq "writeConfig\([${dq}${sq}]icon[${dq}${sq}]" "$js"; then
+    sed -i --follow-symlinks -E "s/(writeConfig\([${dq}${sq}]icon[${dq}${sq}] *, *)[${dq}${sq}][^${dq}${sq}]*[${dq}${sq}]/\1\"ella\"/" "$js"
+  else
+    printf '\napplet.currentConfigGroup = ["General"];\napplet.writeConfig("icon", "ella");\n' >>"$js"
+  fi
+done
+
+for d in /usr/share/plymouth/themes/spinner /usr/share/plymouth/themes/bgrt; do
+  if [ -e "$d/watermark.png" ] || [ -L "$d/watermark.png" ] || [ "$d" = /usr/share/plymouth/themes/spinner ]; then
+    mkdir -p "$d"
+    rm -f "$d/watermark.png"
+    install -m 0644 /usr/share/ella/plymouth-watermark.png "$d/watermark.png"
+  fi
+done
+
 # Keep the installed system graphical.
 systemctl set-default graphical.target
 
