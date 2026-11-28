@@ -2,7 +2,9 @@
 
 ***Ella*** is a minimal Fedora KDE Plasma desktop built with *KIWI NG*.
 
-![images](images/home.png)
+![images](branding/scr1.png)
+
+![images](branding/scr2.png)
 
 ### Install
 Boot the ISO to start a KDE Plasma live desktop; Ella's installer opens in Kitty. It supports UEFI and legacy BIOS; boot the ISO in the firmware mode you want installed. The installer erases the selected disk and installs with LUKS2 + Btrfs. Choose “Exit to live desktop” to close the installer without installing. Installation time depends on the computer and storage; the installer shows phase timings when it finishes. After installation, remove the media and press Enter to reboot.
