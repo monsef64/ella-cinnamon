@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ella-install: terminal installer for the Ella live ISO.
 #
-# Layouts:
-#   UEFI: p1  512 MiB ESP/FAT32, p2 1 GiB /boot/ext4, p3 rest LUKS2/Btrfs
-#   BIOS: p1  1 MiB BIOS boot,   p2 1 GiB /boot/ext4, p3 rest LUKS2/Btrfs
+# Layouts (p3 is LUKS2 + Btrfs when encryption is chosen, plain Btrfs otherwise):
+#   UEFI: p1  512 MiB ESP/FAT32, p2 1 GiB /boot/ext4, p3 rest Btrfs
+#   BIOS: p1  1 MiB BIOS boot,   p2 1 GiB /boot/ext4, p3 rest Btrfs
 #
 # The installed system is an rsync copy of the pristine live image
 # (/run/rootfsbase), so none of the live-session state (liveuser, autologin,
@@ -26,11 +26,13 @@ NEW_HOSTNAME="ella"
 NEW_USER=""
 USER_PASS=""
 LUKS_PASS=""
+ENCRYPT=1
+ROOTDEV=""
 TZ_NAME="UTC"
 KB_LAYOUT="us"
 LOCALE_NAME="en_US.UTF-8"
 
-P_ESP="" P_BOOT="" P_LUKS=""
+P_ESP="" P_BOOT="" P_ROOT=""
 LUKS_UUID="" BTRFS_UUID="" BOOT_UUID="" ESP_UUID=""
 CMDLINE=""
 SRC=""
@@ -210,7 +212,7 @@ prompts() {
   local choice disks line firmware=${BOOT_MODE^^}
   clear
   gum style --border rounded --border-foreground 39 --padding "1 3" --margin "1 0" --bold \
-    "Ella installer" "$firmware · LUKS2 · Btrfs"
+    "Ella installer" "$firmware · Btrfs · optional LUKS2 encryption"
   choice=$(gum choose --header "What now?" "Install Ella to disk" "Exit to live desktop") || exit 0
   [[ $choice == "Install Ella to disk" ]] || exit 0
 
@@ -234,11 +236,17 @@ prompts() {
   done
   USER_PASS=$(ask_password "Password for $NEW_USER")
 
-  # Disk encryption
-  if gum confirm --default=true "Use the same password to encrypt the disk?"; then
-    LUKS_PASS=$USER_PASS
+  # Disk encryption (optional)
+  if gum confirm --default=true "Encrypt the disk (LUKS2)? You will enter a passphrase at every boot."; then
+    ENCRYPT=1
+    if gum confirm --default=true "Use the same password to encrypt the disk?"; then
+      LUKS_PASS=$USER_PASS
+    else
+      LUKS_PASS=$(ask_password "Disk encryption passphrase")
+    fi
   else
-    LUKS_PASS=$(ask_password "Disk encryption passphrase")
+    ENCRYPT=0
+    LUKS_PASS=""
   fi
 
   # Timezone
@@ -269,14 +277,15 @@ prompts() {
   fi
 
   # Final confirmation, with the exact device.
-  local model size
+  local model size enc_label="LUKS2"
+  ((ENCRYPT)) || enc_label="none (unencrypted)"
   model=$(lsblk -dn -o MODEL "$DISK" | sed 's/[[:space:]]*$//')
   size=$(lsblk -dn -o SIZE "$DISK" | tr -d '[:space:]')
   gum style --border rounded --border-foreground 196 --padding "1 3" --margin "1 0" \
     --bold "Review installation" "Check these details before erasing the disk."
   gum style --border rounded --border-foreground 196 --padding "1 3" --margin "1 0" \
     "ERASE $DISK" "${size}  ${model:-unknown model}" "" \
-    "user: $NEW_USER    host: $NEW_HOSTNAME" "tz: $TZ_NAME    keyboard: $KB_LAYOUT    language: $LOCALE_NAME"
+    "user: $NEW_USER    host: $NEW_HOSTNAME" "tz: $TZ_NAME    keyboard: $KB_LAYOUT    language: $LOCALE_NAME" "encryption: $enc_label"
   gum confirm --default=false --affirmative "Erase and install" --negative "Cancel" \
     "This destroys all data on $DISK. Continue?" || {
     echo "Cancelled."
@@ -305,13 +314,17 @@ s_partition() {
     run sgdisk -n 1:0:+1M -t 1:ef02 -c 1:"BIOS boot" "$DISK"
   fi
   run sgdisk -n 2:0:+1024M -t 2:8300 -c 2:"Ella boot" "$DISK"
-  run sgdisk -n 3:0:0 -t 3:8309 -c 3:"Ella LUKS" "$DISK"
+  if ((ENCRYPT)); then
+    run sgdisk -n 3:0:0 -t 3:8309 -c 3:"Ella LUKS" "$DISK"
+  else
+    run sgdisk -n 3:0:0 -t 3:8300 -c 3:"Ella root" "$DISK"
+  fi
   blockdev --rereadpt "$DISK" >>"$LOG" 2>&1 || true
   partx -a "$DISK" >>"$LOG" 2>&1 || true
   run udevadm settle
   local _
   for _ in {1..50}; do
-    if [[ -b $P_BOOT && -b $P_LUKS ]] && { [[ $BOOT_MODE == bios ]] || [[ -b $P_ESP ]]; }; then
+    if [[ -b $P_BOOT && -b $P_ROOT ]] && { [[ $BOOT_MODE == bios ]] || [[ -b $P_ESP ]]; }; then
       return 0
     fi
     sleep 0.2
@@ -326,20 +339,22 @@ s_format() {
   fi
   run mkfs.ext4 -F -q -L ella_boot "$P_BOOT"
 
-  printf '%s' "$LUKS_PASS" | run cryptsetup luksFormat --type luks2 --pbkdf argon2id \
-    --iter-time 1000 --batch-mode --key-file=- "$P_LUKS"
-  printf '%s' "$LUKS_PASS" | run cryptsetup open --allow-discards --key-file=- "$P_LUKS" "$CRYPT"
+  if ((ENCRYPT)); then
+    printf '%s' "$LUKS_PASS" | run cryptsetup luksFormat --type luks2 --pbkdf argon2id \
+      --iter-time 1000 --batch-mode --key-file=- "$P_ROOT"
+    printf '%s' "$LUKS_PASS" | run cryptsetup open --allow-discards --key-file=- "$P_ROOT" "$CRYPT"
+  fi
 
-  run mkfs.btrfs -f -L ella_root "/dev/mapper/$CRYPT"
-  run mount "/dev/mapper/$CRYPT" "$TARGET"
+  run mkfs.btrfs -f -L ella_root "$ROOTDEV"
+  run mount "$ROOTDEV" "$TARGET"
   run btrfs subvolume create "$TARGET/@"
   run btrfs subvolume create "$TARGET/@home"
   run umount "$TARGET"
 
   local opts=compress=zstd:1,noatime
-  run mount -o "subvol=@,$opts" "/dev/mapper/$CRYPT" "$TARGET"
+  run mount -o "subvol=@,$opts" "$ROOTDEV" "$TARGET"
   mkdir -p "$TARGET/home" "$TARGET/boot"
-  run mount -o "subvol=@home,$opts" "/dev/mapper/$CRYPT" "$TARGET/home"
+  run mount -o "subvol=@home,$opts" "$ROOTDEV" "$TARGET/home"
   run mount "$P_BOOT" "$TARGET/boot"
   if [[ $BOOT_MODE == uefi ]]; then
     mkdir -p "$TARGET/boot/efi"
@@ -398,21 +413,35 @@ EOF
   if [[ $BOOT_MODE == uefi ]]; then
     printf 'UUID=%s  /boot/efi  vfat  umask=0077,shortname=winnt  0 2\n' "$ESP_UUID" >>"$TARGET/etc/fstab"
   fi
-  echo "luks-$LUKS_UUID UUID=$LUKS_UUID none discard" >"$TARGET/etc/crypttab"
-  chmod 600 "$TARGET/etc/crypttab"
+  if ((ENCRYPT)); then
+    echo "luks-$LUKS_UUID UUID=$LUKS_UUID none discard" >"$TARGET/etc/crypttab"
+    chmod 600 "$TARGET/etc/crypttab"
+    CMDLINE="root=UUID=$BTRFS_UUID rootflags=subvol=@ rd.luks.uuid=luks-$LUKS_UUID rhgb quiet"
+  else
+    rm -f "$TARGET/etc/crypttab"
+    CMDLINE="root=UUID=$BTRFS_UUID rootflags=subvol=@ rhgb quiet"
+  fi
 
-  CMDLINE="root=UUID=$BTRFS_UUID rootflags=subvol=@ rd.luks.uuid=luks-$LUKS_UUID rhgb quiet"
   mkdir -p "$TARGET/etc/kernel/install.d" "$TARGET/etc/dracut.conf.d" "$TARGET/etc/default"
   echo "$CMDLINE" >"$TARGET/etc/kernel/cmdline"
   ln -sf /dev/null "$TARGET/etc/kernel/install.d/51-dracut-rescue.install"
   rm -f "$TARGET"/etc/dracut.conf.d/*kiwi* "$TARGET"/etc/dracut.conf.d/*live*
-  cat >"$TARGET/etc/dracut.conf.d/90-ella-luks.conf" <<'EOF'
+  if ((ENCRYPT)); then
+    cat >"$TARGET/etc/dracut.conf.d/90-ella-luks.conf" <<'EOF'
 hostonly="yes"
 hostonly_cmdline="no"
 add_dracutmodules+=" crypt btrfs "
 install_items+=" /etc/crypttab "
 omit_dracutmodules+=" dmsquash-live livenet "
 EOF
+  else
+    cat >"$TARGET/etc/dracut.conf.d/90-ella-root.conf" <<'EOF'
+hostonly="yes"
+hostonly_cmdline="no"
+add_dracutmodules+=" btrfs "
+omit_dracutmodules+=" crypt dmsquash-live livenet "
+EOF
+  fi
   cat >"$TARGET/etc/default/grub" <<EOF
 GRUB_TIMEOUT=5
 GRUB_DISTRIBUTOR="Ella"
@@ -511,8 +540,10 @@ EOF
 s_finish() {
   cp "$LOG" "$TARGET/var/log/ella-installer.log" 2>/dev/null || true
   umount -R "$TARGET" || umount -R -l "$TARGET"
-  cryptsetup close "$CRYPT" || echo "warning: could not close $CRYPT" >>"$LOG"
-  udevadm settle --timeout=20 || echo "warning: udev queue did not settle after closing $CRYPT" >>"$LOG"
+  if ((ENCRYPT)); then
+    cryptsetup close "$CRYPT" || echo "warning: could not close $CRYPT" >>"$LOG"
+    udevadm settle --timeout=20 || echo "warning: udev queue did not settle after closing $CRYPT" >>"$LOG"
+  fi
 }
 
 # ---------------------------------------------------------------- main
@@ -529,8 +560,9 @@ main() {
     P_ESP=""
   fi
   P_BOOT=$(part_path "$DISK" 2)
-  P_LUKS=$(part_path "$DISK" 3)
-  export DISK P_ESP P_BOOT P_LUKS BOOT_MODE TARGET CRYPT LOG NEW_HOSTNAME NEW_USER TZ_NAME KB_LAYOUT LOCALE_NAME
+  P_ROOT=$(part_path "$DISK" 3)
+  if ((ENCRYPT)); then ROOTDEV="/dev/mapper/$CRYPT"; else ROOTDEV=$P_ROOT; fi
+  export ENCRYPT ROOTDEV DISK P_ESP P_BOOT P_ROOT BOOT_MODE TARGET CRYPT LOG NEW_HOSTNAME NEW_USER TZ_NAME KB_LAYOUT LOCALE_NAME
   export LUKS_PASS USER_PASS SRC
   export -f run chr
 
@@ -540,12 +572,16 @@ main() {
   gum style --bold "Installing to $DISK"
 
   step "Partitioning" s_partition
-  CRYPT_OPEN=1
-  step "Encrypting and formatting" s_format
+  if ((ENCRYPT)); then CRYPT_OPEN=1; fi
+  if ((ENCRYPT)); then
+    step "Encrypting and formatting" s_format
+  else
+    step "Formatting" s_format
+  fi
   unset LUKS_PASS
 
-  LUKS_UUID=$(blkid -s UUID -o value "$P_LUKS")
-  BTRFS_UUID=$(blkid -s UUID -o value "/dev/mapper/$CRYPT")
+  if ((ENCRYPT)); then LUKS_UUID=$(blkid -s UUID -o value "$P_ROOT"); else LUKS_UUID=""; fi
+  BTRFS_UUID=$(blkid -s UUID -o value "$ROOTDEV")
   BOOT_UUID=$(blkid -s UUID -o value "$P_BOOT")
   if [[ $BOOT_MODE == uefi ]]; then
     ESP_UUID=$(blkid -s UUID -o value "$P_ESP")

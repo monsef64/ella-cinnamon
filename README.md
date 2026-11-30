@@ -7,7 +7,7 @@
 ![images](branding/scr2.png)
 
 ### Install
-Boot the ISO to start a KDE Plasma live desktop; Ella's installer opens in Kitty. It supports UEFI and legacy BIOS; boot the ISO in the firmware mode you want installed. The installer erases the selected disk and installs with LUKS2 + Btrfs. Choose “Exit to live desktop” to close the installer without installing. Installation time depends on the computer and storage; the installer shows phase timings when it finishes. After installation, remove the media and press Enter to reboot.
+Boot the ISO to start a KDE Plasma live desktop; Ella's installer opens in Kitty. It supports UEFI and legacy BIOS; boot the ISO in the firmware mode you want installed. The installer erases the selected disk and installs with Btrfs; disk encryption (LUKS2) is optional and on by default. Choose “Exit to live desktop” to close the installer without installing. Installation time depends on the computer and storage; the installer shows phase timings when it finishes. After installation, remove the media and press Enter to reboot.
 
 ### Build the ISO
 ```
@@ -38,7 +38,7 @@ Open *Install Multimedia Codecs* from the app menu (or run `ella-codecs`). It en
 Not set up by default. After `ella-codecs`: `sudo dnf install akmod-nvidia`, wait for the module to build, then reboot. With Secure Boot on, enroll a key first (`kmodgenca` + `mokutil --import`) or the module won't load.
 
 ### Disk encryption
-LUKS2 passphrase at boot. TPM2 auto-unlock is not set up by default.
+Optional, chosen in the installer (default: on). When enabled, you enter a LUKS2 passphrase at boot. TPM2 auto-unlock is not set up by default. Choosing no encryption skips the passphrase prompt but leaves data readable by anyone with the disk.
 
 ### Apps Pre-installed 
 
