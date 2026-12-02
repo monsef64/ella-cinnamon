@@ -57,6 +57,8 @@
 		<!-- Minimal Plasma desktop and only the KDE counterparts to existing apps -->
 		<package name="plasma-desktop"/>
 		<package name="plasma-workspace"/>
+		<package name="systemsettings"/>
+		<package name="kscreen"/>
 		<package name="plasma-nm"/>
 		<package name="plasma-pa"/>
 		<package name="powerdevil"/>
