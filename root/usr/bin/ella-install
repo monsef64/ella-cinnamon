@@ -19,7 +19,6 @@ readonly TARGET=/mnt
 readonly CRYPT=cryptroot
 readonly LOG=/tmp/ella-installer.log
 readonly MIN_DISK_GIB=16
-readonly MIN_PASS_LEN=8
 
 DISK=""
 NEW_HOSTNAME="ella"
@@ -59,9 +58,14 @@ run() {
   }
 }
 
+# Seconds -> "45s" or "3m 07s".
+fmt_dur() {
+  if (($1 < 60)); then printf '%ds' "$1"; else printf '%dm %02ds' "$(($1 / 60))" "$(($1 % 60))"; fi
+}
+
 # Record how long the phase that just finished took (SECONDS since the last mark).
 mark() {
-  TIMES+=("$(printf '%-32s %4ss' "$1" "$((SECONDS - T0))")")
+  TIMES+=("$(printf '%-32s %7s' "$1" "$(fmt_dur "$((SECONDS - T0))")")")
   echo "timing: $1 $((SECONDS - T0))s" >>"$LOG"
   T0=$SECONDS
 }
@@ -195,10 +199,10 @@ fail_msg() { gum style --foreground 196 "$*"; }
 ask_password() { # ask_password "label" -> echoes password
   local p1 p2
   while true; do
-    p1=$(gum input --password --header "$1" --placeholder "min $MIN_PASS_LEN characters")
+    p1=$(gum input --password --header "$1" --placeholder "any length")
     p2=$(gum input --password --header "Confirm: $1" --placeholder "repeat it")
-    if ((${#p1} < MIN_PASS_LEN)); then
-      fail_msg "Too short (min $MIN_PASS_LEN characters)." >&2
+    if [[ -z $p1 ]]; then
+      fail_msg "Can't be empty." >&2
     elif [[ $p1 != "$p2" ]]; then
       fail_msg "Doesn't match." >&2
     else
@@ -602,7 +606,7 @@ main() {
 
   local elapsed=$SECONDS
   gum style --border rounded --border-foreground 46 --padding "1 3" --margin "1 0" --bold \
-    "Done in ${elapsed}s" "" "${TIMES[@]}" "" "Remove the install media before rebooting."
+    "Done in $(fmt_dur "$elapsed")" "" "${TIMES[@]}" "" "Remove the install media before rebooting."
   read -r -p "Press Enter to reboot." _
   systemctl reboot
 }
