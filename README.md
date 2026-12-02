@@ -7,7 +7,9 @@
 ![images](branding/scr2.png)
 
 ### Install
-Boot the ISO to start a KDE Plasma live desktop; Ella's installer opens in Kitty. It supports UEFI and legacy BIOS; boot the ISO in the firmware mode you want installed. The installer erases the selected disk and installs with Btrfs; disk encryption (LUKS2) is optional and on by default. Choose “Exit to live desktop” to close the installer without installing. Installation time depends on the computer and storage; the installer shows phase timings when it finishes. After installation, remove the media and press Enter to reboot.
+Boot the ISO to start a KDE Plasma live desktop; Ella's installer opens in Kitty. It supports UEFI and legacy BIOS; boot the ISO in the firmware mode you want installed.
+
+The installer only asks for a username and password. The disk (when only one is usable), computer name, language, keyboard, timezone and encryption get sensible defaults, shown on a review screen where you can change any of them before confirming. Disk encryption (LUKS2) is on by default and unlocks with your account password; you can turn it off or use a separate passphrase. The installer erases the selected disk and installs with Btrfs. Choose "Exit to live desktop" to close the installer without installing. Installation time depends on the computer and storage; the installer shows phase timings when it finishes. After installation, remove the media and press Enter to reboot.
 
 ### Build the ISO
 ```
@@ -29,7 +31,12 @@ sudo snapper -c root list
 sudo snapper -c root status 12..13      # what a transaction changed
 sudo snapper -c root undochange 12..13  # undo those file changes
 ```
-This is file-level undo, not a bootable rollback.
+The snapshots also appear in an *Ella snapshots* submenu in the GRUB boot menu (via grub-btrfs). To roll back, boot the snapshot you want, then make it the default and reboot:
+```
+sudo snapper -c root rollback 12
+sudo systemctl reboot
+```
+`undochange` reverts individual files without rebooting.
 
 ### Multimedia codecs
 Open *Install Multimedia Codecs* from the app menu (or run `ella-codecs`). It enables RPM Fusion and swaps `ffmpeg-free` for full `ffmpeg`.

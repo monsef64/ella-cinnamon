@@ -78,6 +78,22 @@ for lnf in /usr/share/plasma/look-and-feel/*/contents/defaults; do
   fi
 done
 
+# Bootable snapshots: grub-btrfs adds a snapshots submenu to GRUB (GPL-3.0), pinned.
+grub_btrfs_rev=38cd2fa419e4c1c0f1e345a374b37c040c170047
+grub_btrfs_tmp=$(mktemp -d)
+curl -fsSL "https://codeload.github.com/Antynea/grub-btrfs/tar.gz/${grub_btrfs_rev}" |
+  tar -xz -C "$grub_btrfs_tmp" --strip-components=1
+make -C "$grub_btrfs_tmp" install GRUB_UPDATE_EXCLUDE=true
+rm -rf "$grub_btrfs_tmp"
+# Point grub-btrfs at Fedora's GRUB names/locations and allow encrypted roots.
+sed -i \
+  -e 's|^#\?GRUB_BTRFS_MKCONFIG=.*|GRUB_BTRFS_MKCONFIG=/usr/bin/grub2-mkconfig|' \
+  -e 's|^#\?GRUB_BTRFS_GRUB_DIRNAME=.*|GRUB_BTRFS_GRUB_DIRNAME="/boot/grub2"|' \
+  -e 's|^#\?GRUB_BTRFS_SCRIPT_CHECK=.*|GRUB_BTRFS_SCRIPT_CHECK=grub2-script-check|' \
+  -e 's|^#\?GRUB_BTRFS_ENABLE_CRYPTODISK=.*|GRUB_BTRFS_ENABLE_CRYPTODISK="true"|' \
+  /etc/default/grub-btrfs/config
+systemctl enable grub-btrfsd.service
+
 # Keep the installed system graphical.
 systemctl set-default graphical.target
 
