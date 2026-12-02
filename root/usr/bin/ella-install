@@ -26,6 +26,8 @@ NEW_USER=""
 USER_PASS=""
 LUKS_PASS=""
 ENCRYPT=1
+LUKS_SAME=1
+LUKS_SEP=""
 ROOTDEV=""
 TZ_NAME="UTC"
 KB_LAYOUT="us"
@@ -193,18 +195,24 @@ find_source() {
 }
 
 # ---------------------------------------------------------------- prompts
+#
+# Default path: welcome -> username -> password -> review -> confirm.
+# Everything else (disk when there is only one, hostname, language, keyboard,
+# timezone, encryption) gets a sensible default and can be changed from the
+# review screen.
 
 fail_msg() { gum style --foreground 196 "$*"; }
 
-ask_password() { # ask_password "label" -> echoes password
+# Ask for a password twice. Echoes it; returns 1 if the person backs out.
+ask_password() { # ask_password "label"
   local p1 p2
   while true; do
-    p1=$(gum input --password --header "$1" --placeholder "any length")
-    p2=$(gum input --password --header "Confirm: $1" --placeholder "repeat it")
+    p1=$(gum input --password --header "$1" --placeholder "any length") || return 1
+    p2=$(gum input --password --header "Type it again to confirm" --placeholder "repeat it") || return 1
     if [[ -z $p1 ]]; then
-      fail_msg "Can't be empty." >&2
+      fail_msg "The password can't be empty." >&2
     elif [[ $p1 != "$p2" ]]; then
-      fail_msg "Doesn't match." >&2
+      fail_msg "The two passwords didn't match. Try again." >&2
     else
       printf '%s' "$p1"
       return
@@ -212,89 +220,204 @@ ask_password() { # ask_password "label" -> echoes password
   done
 }
 
-prompts() {
-  local choice disks line firmware=${BOOT_MODE^^}
-  clear
-  gum style --border rounded --border-foreground 39 --padding "1 3" --margin "1 0" --bold \
-    "Ella installer" "$firmware · Btrfs · optional LUKS2 encryption"
-  choice=$(gum choose --header "What now?" "Install Ella to disk" "Exit to live desktop") || exit 0
-  [[ $choice == "Install Ella to disk" ]] || exit 0
+# Username + password. Uppercase is lowercased for you; nothing changes until
+# both are entered, so backing out keeps the previous values.
+ask_account() {
+  local u p
+  while true; do
+    u=$(gum input --header "Choose a username (it gets admin rights)" --placeholder "e.g. alex") || return 1
+    u=${u,,}
+    u=${u// /}
+    if valid_username "$u"; then break; fi
+    fail_msg "That name is taken or not allowed. Use lowercase letters, digits, '-' or '_', starting with a letter."
+  done
+  p=$(ask_password "Choose a password for $u") || return 1
+  NEW_USER=$u
+  USER_PASS=$p
+}
 
+ask_hostname() {
+  local h
+  while true; do
+    h=$(gum input --header "Computer name" --value "$NEW_HOSTNAME") || return 1
+    if valid_hostname "$h"; then break; fi
+    fail_msg "Use lowercase letters, digits and '-' (no '-' at the start or end)."
+  done
+  NEW_HOSTNAME=$h
+}
+
+pick_disk() { # pick_disk [from-menu]
+  local disks line
   disks=$(list_disks)
   [[ -n $disks ]] || die "no usable disk found (need >= ${MIN_DISK_GIB} GiB, not the live USB)."
-  line=$(gum choose --header "Target disk (everything on it will be erased)" <<<"$disks") || exit 0
+  if (($(wc -l <<<"$disks") == 1)); then
+    DISK=${disks%% *}
+    [[ -z ${1:-} ]] || gum style "Only one disk can be used: $DISK"
+    [[ -z ${1:-} ]] || sleep 1.5
+    return 0
+  fi
+  line=$(gum choose --header "Which disk should Ella use? (it will be erased)" <<<"$disks") || return 1
   DISK=${line%% *}
+}
 
-  # Hostname
-  while true; do
-    NEW_HOSTNAME=$(gum input --header "Hostname" --value "ella")
-    if valid_hostname "$NEW_HOSTNAME"; then break; fi
-    fail_msg "Lowercase letters, digits and '-', max 63 chars, no leading/trailing '-'."
-  done
+pick_language() {
+  local v
+  v=$(localectl list-locales | grep -i 'utf-\?8' | gum filter --header "Language (type to search)" --placeholder "e.g. en_US") || return 1
+  LOCALE_NAME=$v
+}
 
-  # User
-  while true; do
-    NEW_USER=$(gum input --header "Username (gets sudo)" --placeholder "username")
-    if valid_username "$NEW_USER"; then break; fi
-    fail_msg "Invalid or taken. Use lowercase letters, digits, '_' and '-', starting with a letter."
-  done
-  USER_PASS=$(ask_password "Password for $NEW_USER")
+pick_keyboard() {
+  local v
+  v=$(localectl list-x11-keymap-layouts | gum filter --header "Keyboard layout (type to search)" --placeholder "e.g. us") || return 1
+  KB_LAYOUT=$v
+}
 
-  # Disk encryption (optional)
-  if gum confirm --default=true "Encrypt the disk (LUKS2)? You will enter a passphrase at every boot."; then
+pick_timezone() {
+  local v
+  v=$(timedatectl list-timezones | gum filter --header "Timezone (type to search)" --placeholder "e.g. Asia/Tokyo") || return 1
+  TZ_NAME=$v
+}
+
+pick_encryption() {
+  local c
+  c=$(gum choose --header "Encrypt the disk? (protects your files if the computer is lost)" \
+    "Yes, unlock with my account password" \
+    "Yes, use a separate passphrase" \
+    "No encryption") || return 1
+  case $c in
+  "Yes, unlock"*)
     ENCRYPT=1
-    if gum confirm --default=true "Use the same password to encrypt the disk?"; then
-      LUKS_PASS=$USER_PASS
-    else
-      LUKS_PASS=$(ask_password "Disk encryption passphrase")
-    fi
-  else
+    LUKS_SAME=1
+    ;;
+  "Yes, use"*)
+    LUKS_SEP=$(ask_password "Choose a disk encryption passphrase") || return 1
+    ENCRYPT=1
+    LUKS_SAME=0
+    ;;
+  *)
     ENCRYPT=0
-    LUKS_PASS=""
-  fi
+    LUKS_SAME=1
+    LUKS_SEP=""
+    ;;
+  esac
+}
 
-  # Timezone
-  local tz_guess
-  tz_guess=$(timedatectl show -p Timezone --value 2>/dev/null || true)
-  tz_guess=${tz_guess:-UTC}
-  if gum confirm --default=true "Timezone: $tz_guess?"; then
-    TZ_NAME=$tz_guess
+detect_timezone() {
+  local tz=""
+  tz=$(curl -fsS --connect-timeout 2 --max-time 4 https://geoip.fedoraproject.org/city 2>/dev/null |
+    sed -n 's/.*"time_zone"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1) || tz=""
+  if [[ -n $tz && -e /usr/share/zoneinfo/$tz ]]; then
+    echo "$tz"
+    return
+  fi
+  tz=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+  echo "${tz:-UTC}"
+}
+
+detect_keyboard() {
+  local kb
+  kb=$(localectl status 2>/dev/null | awk '/X11 Layout/ { print $3 }')
+  echo "${kb:-us}"
+}
+
+encryption_label() {
+  if ((! ENCRYPT)); then
+    echo "off (anyone holding the disk can read your files)"
+  elif ((LUKS_SAME)); then
+    echo "on, your account password unlocks the disk at every boot"
   else
-    TZ_NAME=$(timedatectl list-timezones | gum filter --header "Timezone" --placeholder "type to search") || exit 0
+    echo "on, a separate passphrase unlocks the disk at every boot"
   fi
+}
 
-  # Keyboard
-  local kb_guess
-  kb_guess=$(localectl status 2>/dev/null | awk '/X11 Layout/ { print $3 }')
-  kb_guess=${kb_guess:-us}
-  if gum confirm --default=true "Keyboard layout: $kb_guess?"; then
-    KB_LAYOUT=$kb_guess
-  else
-    KB_LAYOUT=$(localectl list-x11-keymap-layouts | gum filter --header "Keyboard layout" --placeholder "type to search") || exit 0
-  fi
-
-  # Language
-  if gum confirm --default=true "Language: $LOCALE_NAME?"; then
-    :
-  else
-    LOCALE_NAME=$(localectl list-locales | grep -i 'utf-\?8' | gum filter --header "Language" --placeholder "type to search") || exit 0
-  fi
-
-  # Final confirmation, with the exact device.
-  local model size enc_label="LUKS2"
-  ((ENCRYPT)) || enc_label="none (unencrypted)"
+show_review() {
+  local model size
   model=$(lsblk -dn -o MODEL "$DISK" | sed 's/[[:space:]]*$//')
   size=$(lsblk -dn -o SIZE "$DISK" | tr -d '[:space:]')
-  gum style --border rounded --border-foreground 196 --padding "1 3" --margin "1 0" \
-    --bold "Review installation" "Check these details before erasing the disk."
-  gum style --border rounded --border-foreground 196 --padding "1 3" --margin "1 0" \
-    "ERASE $DISK" "${size}  ${model:-unknown model}" "" \
-    "user: $NEW_USER    host: $NEW_HOSTNAME" "tz: $TZ_NAME    keyboard: $KB_LAYOUT    language: $LOCALE_NAME" "encryption: $enc_label"
-  gum confirm --default=false --affirmative "Erase and install" --negative "Cancel" \
-    "This destroys all data on $DISK. Continue?" || {
-    echo "Cancelled."
+  clear
+  gum style --border rounded --border-foreground 39 --padding "1 3" --margin "1 0" --bold \
+    "Ready to install Ella"
+  printf '  %-12s %s\n' \
+    "Disk" "$DISK  (${size}, ${model:-unknown model})" \
+    "Account" "$NEW_USER" \
+    "Computer" "$NEW_HOSTNAME" \
+    "Language" "$LOCALE_NAME" \
+    "Keyboard" "$KB_LAYOUT" \
+    "Timezone" "$TZ_NAME" \
+    "Encryption" "$(encryption_label)"
+  gum style --foreground 196 --bold --margin "1 2" "Everything on $DISK will be erased."
+}
+
+change_settings() {
+  local what
+  what=$(gum choose --header "What do you want to change?" \
+    "Account (username and password)" \
+    "Disk" \
+    "Disk encryption" \
+    "Language" \
+    "Keyboard layout" \
+    "Timezone" \
+    "Computer name" \
+    "Back to review" \
+    "Cancel installation") || return 0
+  case $what in
+  Account*) ask_account || true ;;
+  Disk) pick_disk menu || true ;;
+  "Disk encryption") pick_encryption || true ;;
+  Language) pick_language || true ;;
+  "Keyboard layout") pick_keyboard || true ;;
+  Timezone) pick_timezone || true ;;
+  "Computer name") ask_hostname || true ;;
+  "Cancel installation")
+    echo "Cancelled. Nothing was changed."
     exit 0
-  }
+    ;;
+  esac
+}
+
+prompts() {
+  local choice rc
+  clear
+  gum style --border rounded --border-foreground 39 --padding "1 3" --margin "1 0" --bold \
+    "Welcome to Ella" \
+    "" \
+    "This installs Ella on your computer. It takes a few minutes."
+  choice=$(gum choose --header "What now?" "Install Ella" "Exit to live desktop") || exit 0
+  [[ $choice == "Install Ella" ]] || exit 0
+
+  # Defaults for everything that doesn't need a question.
+  NEW_HOSTNAME="ella"
+  ENCRYPT=1
+  LUKS_SAME=1
+  LUKS_SEP=""
+  KB_LAYOUT=$(detect_keyboard)
+  TZ_NAME=$(detect_timezone)
+
+  ask_account || exit 0
+  pick_disk || exit 0
+
+  # One review screen; the erase confirmation is the only way forward.
+  while true; do
+    show_review
+    rc=0
+    gum confirm --default=false --affirmative "Erase and install" --negative "Change settings" \
+      "Erase $DISK and install Ella?" || rc=$?
+    case $rc in
+    0) break ;;
+    1) change_settings ;;
+    *)
+      echo "Cancelled. Nothing was changed."
+      exit 0
+      ;;
+    esac
+  done
+
+  if ((ENCRYPT)); then
+    if ((LUKS_SAME)); then LUKS_PASS=$USER_PASS; else LUKS_PASS=$LUKS_SEP; fi
+  else
+    LUKS_PASS=""
+  fi
+  LUKS_SEP=""
 }
 
 # ---------------------------------------------------------------- install steps
