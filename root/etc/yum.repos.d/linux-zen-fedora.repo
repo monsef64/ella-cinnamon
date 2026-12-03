@@ -1,0 +1,11 @@
+# Ella: COPR binarytree/linux-zen-fedora (kernel-zen)
+[copr:copr.fedorainfracloud.org:binarytree:linux-zen-fedora]
+name=Copr repo for linux-zen-fedora owned by binarytree
+baseurl=https://download.copr.fedorainfracloud.org/results/binarytree/linux-zen-fedora/fedora-$releasever-$basearch/
+type=rpm-md
+skip_if_unavailable=True
+gpgcheck=1
+gpgkey=https://download.copr.fedorainfracloud.org/results/binarytree/linux-zen-fedora/pubkey.gpg
+repo_gpgcheck=0
+enabled=1
+enabled_metadata=1

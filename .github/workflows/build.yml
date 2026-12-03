@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
     paths-ignore: ['**.md', 'images/**']
   pull_request:
@@ -23,10 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Install KIWI NG (schema validation only)
+      - name: Install KIWI NG (schema validation only) and ShellCheck
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --quiet kiwi==11.1.19
+          .venv/bin/pip install --quiet kiwi==11.1.19 shellcheck-py==0.11.0
 
       - name: Lint
         run: PATH="$PWD/.venv/bin:$PATH" ./tools/lint.sh
@@ -34,8 +34,18 @@ jobs:
   iso:
     needs: lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Free runner disk space
+        run: |
+          df -h / /mnt
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift \
+            /usr/local/lib/node_modules /usr/local/share/powershell
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / /mnt
 
       - name: Make sure Podman is available
         run: command -v podman >/dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
@@ -57,14 +67,13 @@ jobs:
           ls -lh
 
       - name: Upload ISO
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ella-iso
           path: /mnt/ella-out/dist/*
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 14
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -104,12 +113,15 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase "${GPG_PASSPHRASE:-}" \
             --armor --detach-sign dist/SHA256SUMS
 
-      - name: Create draft release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          flags=()
+          # Tags such as v1.0-rc1 or v1.0-beta are published as pre-releases.
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ella $GITHUB_REF_NAME" \
             --generate-notes \
-            --draft
+            "${flags[@]}"

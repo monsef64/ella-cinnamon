@@ -15,8 +15,23 @@ echo 'nameserver 1.1.1.1' >/etc/resolv.conf
 mkdir -p /etc/flatpak/remotes.d
 curl -fsSL https://dl.flathub.org/repo/flathub.flatpakrepo -o /etc/flatpak/remotes.d/flathub.flatpakrepo
 
+# Zen kernel only: drop any stock Fedora kernel that slipped in, and make sure every
+# kernel-zen has its modules indexed and a /boot/vmlinuz-<kver> for KIWI's dracut step.
+mapfile -t stock_kernels < <(rpm -qa --qf '%{NAME}\n' 'kernel*' |
+  grep -Ex 'kernel(-core|-modules|-modules-core|-modules-extra|-devel|-devel-matched)?' || true)
+if [ "${#stock_kernels[@]}" -gt 0 ]; then
+  rpm -e --nodeps "${stock_kernels[@]}"
+fi
+for moddir in /usr/lib/modules/*; do
+  kv=${moddir##*/}
+  [ -f "$moddir/vmlinuz" ] || continue
+  depmod -a "$kv"
+  [ -f "/boot/vmlinuz-$kv" ] || install -m 0755 "$moddir/vmlinuz" "/boot/vmlinuz-$kv"
+done
+printf 'UPDATEDEFAULT=yes\nDEFAULTKERNEL=kernel-zen-core\n' >/etc/sysconfig/kernel
+
 systemctl enable \
-  plasmalogin.service \
+  lightdm.service \
   NetworkManager \
   bluetooth \
   power-profiles-daemon \
@@ -29,23 +44,11 @@ systemctl enable \
   ella-branding.service \
   ella-branding.path
 
-for lnf in /usr/share/plasma/look-and-feel/*/contents/defaults; do
-  [ -f "$lnf" ] || continue
-  grep -q '^\[Wallpaper\]' "$lnf" || continue
-  sed -i '/^\[Wallpaper\]/,/^\[/ s|^Image=.*|Image=Ella|' "$lnf"
-  grep -q '^Image=Ella$' "$lnf" || printf '\n[Wallpaper]\nImage=Ella\n' >>"$lnf"
+# Only one display manager.
+for dm in gdm sddm plasmalogin lxdm; do
+  systemctl disable "$dm.service" 2>/dev/null || true
 done
-
-sq="'"
-dq='"'
-for js in /usr/share/plasma/look-and-feel/*/contents/plasmoidsetupscripts/org.kde.plasma.kick*.js; do
-  [ -f "$js" ] || continue
-  if grep -Eq "writeConfig\([${dq}${sq}]icon[${dq}${sq}]" "$js"; then
-    sed -i --follow-symlinks -E "s/(writeConfig\([${dq}${sq}]icon[${dq}${sq}] *, *)[${dq}${sq}][^${dq}${sq}]*[${dq}${sq}]/\1\"ella\"/" "$js"
-  else
-    printf '\napplet.currentConfigGroup = ["General"];\napplet.writeConfig("icon", "ella");\n' >>"$js"
-  fi
-done
+ln -sf /usr/lib/systemd/system/lightdm.service /etc/systemd/system/display-manager.service
 
 for d in /usr/share/plymouth/themes/spinner /usr/share/plymouth/themes/bgrt; do
   if [ -e "$d/watermark.png" ] || [ -L "$d/watermark.png" ] || [ "$d" = /usr/share/plymouth/themes/spinner ]; then
@@ -55,28 +58,63 @@ for d in /usr/share/plymouth/themes/spinner /usr/share/plymouth/themes/bgrt; do
   fi
 done
 
-# Fluent icon theme (vinceliuice/Fluent-icon-theme, GPL-3.0), pinned; default for Plasma.
+# Fluent icon theme (vinceliuice/Fluent-icon-theme, GPL-3.0), pinned; default icon theme
+# for Cinnamon, GTK apps and the login screen (see 90_ella-cinnamon.gschema.override).
 fluent_rev=c8a244f571ef8fb47812bdc9dbce76546cedce69
 fluent_tmp=$(mktemp -d)
 curl -fsSL "https://codeload.github.com/vinceliuice/Fluent-icon-theme/tar.gz/${fluent_rev}" |
   tar -xz -C "$fluent_tmp" --strip-components=1
 (cd "$fluent_tmp" && ./install.sh -d /usr/share/icons)
 rm -rf "$fluent_tmp"
-if command -v kwriteconfig6 >/dev/null 2>&1; then
-  kwriteconfig6 --file /etc/xdg/kdeglobals --group Icons --key Theme Fluent-dark
-else
-  printf '\n[Icons]\nTheme=Fluent-dark\n' >>/etc/xdg/kdeglobals
-fi
-# Plasma applies the look-and-feel defaults at first login (into ~/.config/kdedefaults),
-# which override /etc/xdg/kdeglobals, so the icon theme must be set there as well.
-for lnf in /usr/share/plasma/look-and-feel/*/contents/defaults; do
-  [ -f "$lnf" ] || continue
-  if grep -q '^\[kdeglobals\]\[Icons\]' "$lnf"; then
-    sed -i '/^\[kdeglobals\]\[Icons\]/,/^\[/ s|^Theme=.*|Theme=Fluent-dark|' "$lnf"
-  else
-    printf '\n[kdeglobals][Icons]\nTheme=Fluent-dark\n' >>"$lnf"
-  fi
+for theme in /usr/share/icons/Fluent*/; do
+  gtk-update-icon-cache -f -q "$theme" || true
 done
+
+# Cinnamon/GTK defaults (theme, wallpaper, icons, dark mode, terminal, menu favourites).
+glib-compile-schemas /usr/share/glib-2.0/schemas
+
+# Panel applet defaults: Ella logo on the menu button, Ella's apps pinned to the panel.
+python3 - <<'PYEOF'
+import json
+
+applets = "/usr/share/cinnamon/applets"
+changes = {
+    "menu@cinnamon.org": {
+        "menu-custom": True,
+        "menu-icon": "/usr/share/pixmaps/ella.png",
+        "menu-label": "",
+    },
+    "grouped-window-list@cinnamon.org": {
+        "pinned-apps": [
+            "zen-browser.desktop",
+            "org.gnome.Nautilus.desktop",
+            "org.gnome.Terminal.desktop",
+            "faugus-launcher.desktop",
+        ],
+    },
+}
+for applet, keys in changes.items():
+    path = f"{applets}/{applet}/settings-schema.json"
+    try:
+        with open(path, encoding="utf-8") as f:
+            schema = json.load(f)
+    except FileNotFoundError:
+        print(f"warning: {path} not found; keeping upstream defaults")
+        continue
+    for key, value in keys.items():
+        if key in schema:
+            schema[key]["default"] = value
+        else:
+            print(f"warning: {applet} has no '{key}' setting")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(schema, f, indent=4, ensure_ascii=False)
+        f.write("\n")
+PYEOF
+
+# Nautilus is the file manager; Nemo stays only because Cinnamon draws the desktop with it.
+if [ -f /usr/share/applications/nemo.desktop ]; then
+  sed -i "/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true" /usr/share/applications/nemo.desktop
+fi
 
 # Bootable snapshots: grub-btrfs adds a snapshots submenu to GRUB (GPL-3.0), pinned.
 grub_btrfs_rev=38cd2fa419e4c1c0f1e345a374b37c040c170047

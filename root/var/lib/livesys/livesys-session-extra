@@ -2,29 +2,41 @@
 # Runs as root at live boot only.
 set -e
 
+# Log the live user straight into Cinnamon. This lives in the RAM overlay only;
+# ella-install copies the read-only base image, so installed systems never autologin.
+mkdir -p /etc/lightdm/lightdm.conf.d
+cat >/etc/lightdm/lightdm.conf.d/99-livesys-autologin.conf <<'EOT'
+[Seat:*]
+autologin-user=liveuser
+autologin-user-timeout=0
+autologin-session=cinnamon
+user-session=cinnamon
+EOT
+
 # Launcher for the app menu.
 cat >/usr/share/applications/ella-installer.desktop <<'EOT'
 [Desktop Entry]
 Type=Application
 Name=Install Ella
 Comment=Install Ella to disk
-Exec=kitty --title="Install Ella" /usr/bin/ella-install
+Exec=gnome-terminal --title="Install Ella" -- /usr/bin/ella-install
 Icon=system-software-install
 Terminal=false
 Categories=System;
 EOT
 
-# Open the installer automatically in the live KDE session.
+# Open the installer automatically in the live Cinnamon session.
 mkdir -p /etc/xdg/autostart
 cat >/etc/xdg/autostart/ella-installer.desktop <<'EOT'
 [Desktop Entry]
 Type=Application
 Name=Install Ella
 Comment=Install Ella to disk
-Exec=kitty --title="Install Ella" /usr/bin/ella-install
+Exec=gnome-terminal --title="Install Ella" -- /usr/bin/ella-install
 Icon=system-software-install
 Terminal=false
-OnlyShowIn=KDE;
+OnlyShowIn=X-Cinnamon;
+X-GNOME-Autostart-Delay=3
 EOT
 
 rm -f /home/liveuser/Desktop/liveinst.desktop /etc/xdg/autostart/liveinst-setup.desktop

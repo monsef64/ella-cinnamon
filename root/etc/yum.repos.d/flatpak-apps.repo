@@ -1,0 +1,13 @@
+# Ella: COPR infiniti151/flatpak-apps (amberol only; Fedora repos win)
+[copr:copr.fedorainfracloud.org:infiniti151:flatpak-apps]
+name=Copr repo for flatpak-apps owned by infiniti151
+baseurl=https://download.copr.fedorainfracloud.org/results/infiniti151/flatpak-apps/fedora-$releasever-$basearch/
+type=rpm-md
+skip_if_unavailable=True
+gpgcheck=1
+gpgkey=https://download.copr.fedorainfracloud.org/results/infiniti151/flatpak-apps/pubkey.gpg
+repo_gpgcheck=0
+enabled=1
+enabled_metadata=1
+priority=100
+includepkgs=amberol
