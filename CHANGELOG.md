@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- CI: every build of `main` (push, weekly schedule, manual run) is published as its own GitHub Release (`build-YYYYMMDD.N`, marked Latest) with the ISO and checksums; builds of `main` are no longer cancelled midway.
 - Desktop: KDE Plasma replaced by Cinnamon (X11) with LightDM + Slick Greeter, Mint-Y-Dark theme, Fluent-dark icons and a dark color scheme.
 - Apps: GTK apps replace the KDE ones: Nautilus, GNOME Terminal (replacing Kitty, also used by the installer), Xed, File Roller, Loupe, Amberol, GNOME System Monitor and GNOME Software.
 - Kernel: the Zen kernel (`kernel-zen`, COPR `binarytree/linux-zen-fedora`) replaces Fedora's kernel.

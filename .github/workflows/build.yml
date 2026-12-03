@@ -15,7 +15,9 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Builds of main and of v* tags always run to the end (each one publishes a release);
+  # superseded builds of other branches and PRs are cancelled.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   lint:
@@ -75,8 +77,12 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  # Every build of main (push, weekly schedule, manual run) and every v* tag is
+  # published as a GitHub Release. Other branches and PRs only get the artifact.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: iso
     runs-on: ubuntu-24.04
     permissions:
@@ -117,11 +123,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=()
-          # Tags such as v1.0-rc1 or v1.0-beta are published as pre-releases.
-          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          short_sha="${GITHUB_SHA::7}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            title="Ella $GITHUB_REF_NAME"
+            notes="Ella $GITHUB_REF_NAME, built from $short_sha."
+            flags=(--verify-tag)
+            # Tags such as v1.0-rc1 or v1.0-beta are published as pre-releases.
+            case "$GITHUB_REF_NAME" in
+            *-*) flags+=(--prerelease --latest=false) ;;
+            *) flags+=(--latest) ;;
+            esac
+          else
+            # Automatic build of main: its own tag on the built commit, marked Latest.
+            day=$(date -u +%Y%m%d)
+            tag="build-${day}.${GITHUB_RUN_NUMBER}"
+            title="Ella build $(date -u +%Y-%m-%d) #${GITHUB_RUN_NUMBER} (${short_sha})"
+            notes="Automatic build of main at $GITHUB_SHA ($GITHUB_EVENT_NAME), run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            flags=(--target "$GITHUB_SHA" --latest)
+          fi
+          gh release create "$tag" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Ella $GITHUB_REF_NAME" \
+            --title "$title" \
+            --notes "$notes" \
             --generate-notes \
             "${flags[@]}"
