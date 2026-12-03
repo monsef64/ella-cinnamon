@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #   branding/logo.png      -> root/usr/share/pixmaps/ella.png
-#   branding/wallpaper.png -> root/usr/share/wallpapers/Ella/
+#   branding/wallpaper.png -> root/usr/share/backgrounds/ella/wallpaper.png
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 LOGO_SRC="branding/logo.png"
 WALL_SRC="branding/wallpaper.png"
 PIXMAPS="root/usr/share/pixmaps"
-WALL_DIR="root/usr/share/wallpapers/Ella"
+WALL_DIR="root/usr/share/backgrounds/ella"
 
 png_size() {
   local magic
@@ -31,25 +31,9 @@ else
 fi
 
 if [ -f "$WALL_SRC" ]; then
-  read -r w h < <(png_size "$WALL_SRC")
-  rm -rf -- "$WALL_DIR"
-  install -D -m 0644 "$WALL_SRC" "$WALL_DIR/contents/images/${w}x${h}.png"
-  cat >"$WALL_DIR/metadata.json" <<'JSON'
-{
-    "KPackageStructure": "Wallpaper/Images",
-    "KPlugin": {
-        "Authors": [
-            {
-                "Name": "xenxaarn"
-            }
-        ],
-        "Id": "Ella",
-        "Name": "Ella"
-    }
-}
-JSON
-  chmod 0644 "$WALL_DIR/metadata.json"
-  placed+=("root/usr/share/wallpapers")
+  png_size "$WALL_SRC" >/dev/null
+  install -D -m 0644 "$WALL_SRC" "$WALL_DIR/wallpaper.png"
+  placed+=("$WALL_DIR")
 else
   echo "warning: $WALL_SRC not found, skipping wallpaper" >&2
 fi
@@ -58,4 +42,4 @@ if [ -n "${SUDO_UID:-}" ] && [ "${#placed[@]}" -gt 0 ]; then
   chown -R "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "${placed[@]}"
 fi
 
-echo "==> Branding placed (logo: $([ -f "$PIXMAPS/ella.png" ] && echo yes || echo no), wallpaper: $([ -d "$WALL_DIR" ] && echo yes || echo no))"
+echo "==> Branding placed (logo: $([ -f "$PIXMAPS/ella.png" ] && echo yes || echo no), wallpaper: $([ -f "$WALL_DIR/wallpaper.png" ] && echo yes || echo no))"

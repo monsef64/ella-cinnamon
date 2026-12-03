@@ -4,7 +4,7 @@
 	<description type="system">
 		<author>xenxaarn</author>
 		<contact>xenxaarn</contact>
-		<specification>Ella OS, a minimal KDE Plasma desktop on Fedora, built with KIWI NG</specification>
+		<specification>Ella OS, a Cinnamon desktop on Fedora with the Zen kernel, built with KIWI NG</specification>
 	</description>
 	<preferences>
 		<version>45</version>
@@ -31,6 +31,28 @@
 		</source>
 	</repository>
 
+	<!-- COPR: Zen kernel, Zen Browser, Faugus Launcher, Amberol (lowest priority) -->
+	<repository type="rpm-md" alias="linux-zen-fedora" package_gpgcheck="true" repository_gpgcheck="false">
+		<source path="https://download.copr.fedorainfracloud.org/results/binarytree/linux-zen-fedora/fedora-$releasever-$basearch/">
+			<signing key="https://download.copr.fedorainfracloud.org/results/binarytree/linux-zen-fedora/pubkey.gpg"/>
+		</source>
+	</repository>
+	<repository type="rpm-md" alias="zen-browser" package_gpgcheck="true" repository_gpgcheck="false">
+		<source path="https://download.copr.fedorainfracloud.org/results/sneexy/zen-browser/fedora-$releasever-$basearch/">
+			<signing key="https://download.copr.fedorainfracloud.org/results/sneexy/zen-browser/pubkey.gpg"/>
+		</source>
+	</repository>
+	<repository type="rpm-md" alias="faugus-launcher" package_gpgcheck="true" repository_gpgcheck="false">
+		<source path="https://download.copr.fedorainfracloud.org/results/faugus/faugus-launcher/fedora-$releasever-$basearch/">
+			<signing key="https://download.copr.fedorainfracloud.org/results/faugus/faugus-launcher/pubkey.gpg"/>
+		</source>
+	</repository>
+	<repository type="rpm-md" alias="flatpak-apps" priority="100" package_gpgcheck="true" repository_gpgcheck="false">
+		<source path="https://download.copr.fedorainfracloud.org/results/infiniti151/flatpak-apps/fedora-$releasever-$basearch/">
+			<signing key="https://download.copr.fedorainfracloud.org/results/infiniti151/flatpak-apps/pubkey.gpg"/>
+		</source>
+	</repository>
+
 	<users>
 		<user name="root" groups="root" password="linux" home="/root" pwdformat="plain"/>
 	</users>
@@ -50,68 +72,85 @@
 		<package name="filesystem"/>
 		<package name="grubby"/>
 		<package name="dnf5"/>
-		<package name="fedora-release-kde-desktop"/>
+		<package name="fedora-release-cinnamon"/>
 	</packages>
 
 	<packages type="image" patternType="onlyRequired">
-		<!-- Minimal Plasma desktop and only the KDE counterparts to existing apps -->
-		<package name="plasma-desktop"/>
-		<package name="plasma-workspace"/>
-		<package name="systemsettings"/>
-		<package name="kscreen"/>
-		<package name="plasma-nm"/>
-		<package name="plasma-pa"/>
-		<package name="powerdevil"/>
-		<package name="polkit-kde"/>
-		<package name="bluedevil"/>
-		<package name="dolphin"/>
-		<package name="kate"/>
-		<package name="gwenview"/>
-		<package name="ark"/>
-		<package name="spectacle"/>
-		<package name="plasma-systemmonitor"/>
-		<package name="kitty"/>
+		<!-- Cinnamon desktop -->
+		<package name="cinnamon"/>
+		<package name="cinnamon-control-center"/>
+		<package name="cinnamon-screensaver"/>
+		<package name="cinnamon-settings-daemon"/>
+		<package name="network-manager-applet"/>
+		<package name="blueman"/>
+		<package name="mint-themes"/>
+		<package name="mint-y-icons"/>
 		<package name="dbus-x11"/>
 		<package name="dconf"/>
+
+		<!-- GTK applications -->
+		<package name="gnome-terminal"/>
+		<package name="gnome-terminal-nautilus"/>
+		<package name="nautilus"/>
+		<package name="file-roller"/>
+		<package name="file-roller-nautilus"/>
+		<package name="xed"/>
+		<package name="loupe"/>
+		<package name="gnome-system-monitor"/>
+		<package name="amberol"/>
+		<package name="zen-browser"/>
 
 		<!-- Files, media, utilities -->
 		<package name="gvfs"/>
 		<package name="gvfs-mtp"/>
 		<package name="gvfs-smb"/>
 		<package name="gvfs-fuse"/>
+		<package name="gstreamer1-plugins-good"/>
+		<package name="gstreamer1-plugins-bad-free"/>
 		<package name="celluloid"/>
 		<package name="mpv"/>
 		<package name="gparted"/>
 		<package name="smartmontools"/>
 		<package name="gnote"/>
-		<package name="firefox"/>
 		<package name="mozilla-openh264"/>
 		<package name="neovim"/>
 		<package name="btop"/>
 		<package name="fastfetch"/>
 
-		<!-- Login, display server -->
-		<package name="plasma-login-manager"/>
-		<package name="kde-settings-plasmalogin"/>
+		<!-- Gaming: Faugus Launcher, Vulkan (64- and 32-bit), controllers -->
+		<package name="faugus-launcher"/>
+		<package name="vulkan-loader"/>
+		<package name="vulkan-loader.i686"/>
+		<package name="mesa-vulkan-drivers"/>
+		<package name="mesa-vulkan-drivers.i686"/>
+		<package name="vulkan-tools"/>
+		<package name="steam-devices"/>
+		<package name="gamemode"/>
+		<package name="mangohud"/>
+
+		<!-- Login (LightDM + Slick Greeter), X11 display server -->
+		<package name="lightdm"/>
+		<package name="slick-greeter"/>
+		<package name="slick-greeter-cinnamon"/>
+		<package name="lightdm-settings"/>
 		<package name="xorg-x11-server-Xorg"/>
 		<package name="xorg-x11-drv-libinput"/>
+		<package name="xorg-x11-xinit"/>
+		<package name="xorg-x11-xauth"/>
 		<package name="mesa-dri-drivers"/>
 		<package name="libglvnd-gles"/>
-		<package name="mesa-vulkan-drivers"/>
 		<package name="policycoreutils"/>
 		<package name="selinux-policy-targeted"/>
 
 		<!-- Software store, snapshots, menu -->
-		<package name="plasma-discover"/>
-		<package name="plasma-discover-packagekit"/>
-		<package name="plasma-discover-flatpak"/>
+		<package name="gnome-software"/>
 		<package name="PackageKit"/>
 		<package name="PackageKit-backend-dnf5"/>
 		<package name="snapper"/>
 		<package name="inotify-tools"/>
 		<package name="libdnf5-plugin-actions"/>
 		<package name="xdg-user-dirs-gtk"/>
-		<package name="xdg-desktop-portal-kde"/>
+		<package name="xdg-desktop-portal-xapp"/>
 
 		<!-- System services -->
 		<package name="NetworkManager"/>
@@ -160,8 +199,19 @@
 		<package name="bash-completion"/>
 		<package name="tar"/>
 		<package name="unzip"/>
-		<package name="kernel-core"/>
+		<!-- Zen kernel (COPR binarytree/linux-zen-fedora) replaces the stock Fedora kernel -->
+		<package name="kernel-zen"/>
+		<package name="kernel-zen-core"/>
+		<package name="kernel-zen-modules"/>
+		<package name="kernel-zen-devel-matched"/>
 		<ignore name="kernel-*debug*"/>
+		<ignore name="kernel"/>
+		<ignore name="kernel-core"/>
+		<ignore name="kernel-modules"/>
+		<ignore name="kernel-modules-core"/>
+		<ignore name="kernel-modules-extra"/>
+		<ignore name="kernel-devel"/>
+		<ignore name="kernel-devel-matched"/>
 
 		<!-- Developer toolchain -->
 		<package name="gcc"/>
@@ -215,9 +265,8 @@
 		<package name="grub2-pc-modules"/>
 		<package name="shim-x64"/>
 		<package name="shim-ia32"/>
-		<package name="kernel"/>
-		<package name="kernel-modules"/>
-		<package name="kernel-modules-extra"/>
+		<package name="kernel-zen-core"/>
+		<package name="kernel-zen-modules"/>
 		<ignore name="device-mapper-multipath"/>
 		<ignore name="fcoe-utils"/>
 		<ignore name="gfs2-utils"/>

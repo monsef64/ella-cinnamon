@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Desktop: KDE Plasma replaced by Cinnamon (X11) with LightDM + Slick Greeter, Mint-Y-Dark theme, Fluent-dark icons and a dark color scheme.
+- Apps: GTK apps replace the KDE ones: Nautilus, GNOME Terminal (replacing Kitty, also used by the installer), Xed, File Roller, Loupe, Amberol, GNOME System Monitor and GNOME Software.
+- Kernel: the Zen kernel (`kernel-zen`, COPR `binarytree/linux-zen-fedora`) replaces Fedora's kernel.
+- Browser: Zen Browser (COPR `sneexy/zen-browser`) replaces Firefox.
+- Gaming: Faugus Launcher, 64- and 32-bit Vulkan, `vulkan-tools`, GameMode, MangoHud and `steam-devices`.
+- COPR repositories stay enabled on installed systems; the Amberol COPR is limited to `amberol` with the lowest priority.
+- CI: frees runner disk space, uploads the ISO artifact for every push, pull request and manual run, and publishes a GitHub Release (no longer a draft) for `v*` tags.
 - Snapshots are now bootable: a "Ella snapshots" submenu is added to GRUB (grub-btrfs), so an earlier state can be booted directly.
 - Added `CONTRIBUTING.md`, `SECURITY.md` and `docs/architecture.md`.
 - Installer: simpler flow. Only username and password are asked; one review screen shows disk, language, keyboard, timezone and encryption with a "Change settings" option.
