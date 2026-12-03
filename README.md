@@ -19,9 +19,13 @@ sudo ./build.sh --native        # directly on a Fedora 45 host
 
 GitHub Actions builds the ISO on every push, pull request and manual run
 (*Actions → build → Run workflow*); download it from the run's `ella-iso` artifact.
-Pushing a `v*` tag (for example `git tag v0.3 && git push origin v0.3`) also publishes
-a GitHub Release with the ISO and `SHA256SUMS` (tags with a `-`, like `v0.3-rc1`, are
-marked as pre-releases).
+
+Every build of `main` (each push, the weekly Monday build and manual runs) is also
+published on the [Releases](../../releases) page with the ISO and `SHA256SUMS`, tagged
+`build-YYYYMMDD.N` and marked *Latest*. For a named version, push a `v*` tag (for
+example `git tag v0.3 && git push origin v0.3`); tags with a `-`, like `v0.3-rc1`,
+are published as pre-releases. Builds of other branches and pull requests only
+produce the artifact.
 
 ### Update & Maintain
 `sudo dnf upgrade --refresh && sudo systemctl reboot`
